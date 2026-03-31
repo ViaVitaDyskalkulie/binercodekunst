@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Process 13 (X-13) — Casey Reas</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; background: #e8e5df; font-family: 'Courier New', monospace; font-size: 11px; color: #555; }
+#shell { display: flex; height: 100vh; }
+
+/* ── sidebar ── */
+#sidebar {
+  width: 220px; min-width: 220px;
+  background: #e0ddd7;
+  border-right: 1px solid #c8c5bf;
+  display: flex; flex-direction: column;
+  overflow-y: auto; overflow-x: hidden;
+  flex-shrink: 0;
+}
+#sidebar::-webkit-scrollbar { width: 4px; }
+#sidebar::-webkit-scrollbar-thumb { background: #bbb; border-radius: 2px; }
+
+.s-section {
+  border-bottom: 1px solid #c8c5bf;
+  padding: 10px 12px;
+}
+.s-title {
+  font-size: 9px; letter-spacing: 0.12em; color: #999;
+  text-transform: uppercase; margin-bottom: 10px;
+}
+.s-row { display: flex; align-items: center; gap: 7px; margin-bottom: 9px; overflow: hidden; }
+.s-row:last-child { margin-bottom: 0; }
+.s-label { font-size: 10px; color: #777; min-width: 72px; flex-shrink: 0; }
+.s-val { font-size: 10px; color: #444; min-width: 26px; text-align: right; flex-shrink: 0; }
+
+input[type=range] {
+  -webkit-appearance: none; appearance: none;
+  flex: 1; min-width: 0; height: 3px; background: #c0bdb7; border-radius: 2px; outline: none;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 11px; height: 11px;
+  border-radius: 50%; background: #555; cursor: pointer;
+  border: 1px solid #888;
+}
+input[type=range]::-webkit-slider-thumb:hover { background: #222; }
+
+.btn-group { display: flex; flex-wrap: wrap; gap: 5px; }
+.s-btn {
+  font-family: 'Courier New', monospace; font-size: 10px;
+  padding: 4px 9px; background: #d8d5cf; border: 1px solid #bbb;
+  color: #444; border-radius: 2px; cursor: pointer; flex: 1; text-align: center;
+  min-width: 55px;
+}
+.s-btn:hover { background: #ccc; border-color: #999; color: #111; }
+.s-btn.active { background: #444; color: #eee; border-color: #333; }
+
+#wordIn {
+  font-family: 'Courier New', monospace; font-size: 12px;
+  padding: 5px 8px; background: #fff; border: 1px solid #bbb;
+  color: #111; border-radius: 2px; width: 100%; letter-spacing: 0.08em;
+}
+#wordIn:focus { outline: none; border-color: #777; }
+
+.dl-btn {
+  font-family: 'Courier New', monospace; font-size: 11px;
+  padding: 8px; background: #333; border: none;
+  color: #eee; border-radius: 2px; cursor: pointer; width: 100%;
+  letter-spacing: 0.06em; margin-top: 2px;
+}
+.dl-btn:hover { background: #111; }
+
+/* ── canvas area ── */
+#main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+#topbar {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; background: #e8e5df;
+  border-bottom: 1px solid #ccc; flex-shrink: 0;
+}
+#topbar .t-btn {
+  font-family: 'Courier New', monospace; font-size: 10px;
+  padding: 4px 10px; background: #dedad4; border: 1px solid #bbb;
+  color: #444; border-radius: 2px; cursor: pointer;
+}
+#topbar .t-btn:hover { background: #ccc; }
+#stats { margin-left: auto; display: flex; gap: 14px; color: #aaa; font-size: 10px; }
+#stats b { color: #777; font-weight: normal; }
+#canvasWrap { flex: 1; position: relative; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; }
+#legend {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  padding: 4px 12px; background: rgba(232,229,223,0.9);
+  border-top: 1px solid #d0cdc7;
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  font-size: 10px; color: #999;
+}
+.lchip { display: inline-flex; align-items: center; gap: 4px; color: #777; }
+.ldot { border-radius: 50%; border: 1px solid #999; flex-shrink: 0; }
+</style>
+</head>
+<body>
+<div id="shell">
+
+<!-- SIDEBAR -->
+<div id="sidebar">
+
+  <div class="s-section">
+    <div class="s-title">Wort / Satz</div>
+    <input id="wordIn" type="text" maxlength="60" value="REAS" autocomplete="off" spellcheck="false" placeholder="Eingabe..."/>
+    <div style="display:flex;gap:5px;margin-top:7px">
+      <button class="s-btn" id="goBtn" style="flex:2">starten</button>
+      <button class="s-btn" id="rstBtn">reset</button>
+    </div>
+  </div>
+
+  <div class="s-section">
+    <div class="s-title">Ausdehnung</div>
+    <div class="s-row">
+      <span class="s-label">Modus</span>
+      <div class="btn-group" style="flex:1">
+        <button class="s-btn active" id="modeRadial">radial</button>
+        <button class="s-btn" id="modeHoriz">horizontal</button>
+      </div>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Streuung</span>
+      <input type="range" id="rSpread" min="0" max="100" value="30" step="1"/>
+      <span class="s-val" id="vSpread">30</span>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Expansion</span>
+      <input type="range" id="rExpand" min="20" max="200" value="80" step="1"/>
+      <span class="s-val" id="vExpand">80</span>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Wander</span>
+      <input type="range" id="rWander" min="0" max="100" value="40" step="1"/>
+      <span class="s-val" id="vWander">40</span>
+    </div>
+  </div>
+
+  <div class="s-section">
+    <div class="s-title">Intensität</div>
+    <div class="s-row">
+      <span class="s-label">Dichte</span>
+      <input type="range" id="rDensity" min="4" max="60" value="22" step="1"/>
+      <span class="s-val" id="vDensity">22</span>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Geschw.</span>
+      <input type="range" id="rSpeed" min="10" max="300" value="100" step="1"/>
+      <span class="s-val" id="vSpeed">100</span>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Linienstärke</span>
+      <input type="range" id="rLineW" min="10" max="300" value="100" step="1"/>
+      <span class="s-val" id="vLineW">100</span>
+    </div>
+    <div class="s-row">
+      <span class="s-label">Kontrast</span>
+      <input type="range" id="rContrast" min="10" max="100" value="60" step="1"/>
+      <span class="s-val" id="vContrast">60</span>
+    </div>
+  </div>
+
+  <div class="s-section">
+    <div class="s-title">Muster</div>
+    <div class="btn-group">
+      <button class="s-btn active" id="patFree">frei</button>
+      <button class="s-btn" id="patOrbit">orbit</button>
+      <button class="s-btn" id="patGrid">gitter</button>
+      <button class="s-btn" id="patSpiral">spirale</button>
+      <button class="s-btn" id="patPulse">puls</button>
+      <button class="s-btn" id="patChaos">chaos</button>
+    </div>
+  </div>
+
+  <div class="s-section">
+    <div class="s-title">Steuerung</div>
+    <div class="btn-group" style="margin-bottom:8px">
+      <button class="s-btn" id="ppBtn">pause</button>
+      <button class="s-btn" id="clrBtn">clear</button>
+    </div>
+    <div style="display:flex;gap:5px;margin-top:2px">
+      <button class="dl-btn" id="dlBtn" style="margin-top:0">↓ jpg</button>
+      <button class="dl-btn" id="dlSvgBtn" style="margin-top:0">↓ svg</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- MAIN -->
+<div id="main">
+  <div id="topbar">
+    <span style="color:#aaa;font-size:10px;letter-spacing:0.06em">PROCESS 13 (X-13) · CASEY REAS · ASCII</span>
+    <div id="stats">
+      <span>n: <b id="mN">0</b></span>
+      <span>berührungen: <b id="mT">0</b></span>
+      <span>ticks: <b id="mTk">0</b></span>
+    </div>
+  </div>
+  <div id="canvasWrap">
+    <canvas id="cv"></canvas>
+    <div id="legend"></div>
+  </div>
+</div>
+
+</div><!-- #shell -->
+
+<script>
+const cv  = document.getElementById('cv');
+const cx  = cv.getContext('2d');
+const legendEl = document.getElementById('legend');
+const mN  = document.getElementById('mN');
+const mT  = document.getElementById('mT');
+const mTk = document.getElementById('mTk');
+
+let W=0, H=0, CX=0, CY=0;
+let elements=[], paused=false, raf=null, ticks=0, touchCount=0;
+let bgCanvas=null, bgCtx=null, distBuf=[], charMap={};
+
+/* ── params object (read from UI) ── */
+const P = {
+  mode:      'radial',   /* radial | horiz */
+  pattern:   'free',     /* free | orbit | grid | spiral | pulse | chaos */
+  spread:    30,
+  expand:    80,
+  wander:    40,
+  density:   22,
+  speed:     100,
+  lineW:     100,
+  contrast:  60,
+};
+
+/* ── UI wiring ── */
+function slider(id, key, valId) {
+  const el = document.getElementById(id);
+  const vl = document.getElementById(valId);
+  el.addEventListener('input', () => { P[key] = +el.value; vl.textContent = el.value; });
+}
+slider('rSpread',   'spread',   'vSpread');
+slider('rExpand',   'expand',   'vExpand');
+slider('rWander',   'wander',   'vWander');
+slider('rDensity',  'density',  'vDensity');
+slider('rSpeed',    'speed',    'vSpeed');
+slider('rLineW',    'lineW',    'vLineW');
+slider('rContrast', 'contrast', 'vContrast');
+
+function modeBtn(id, val) {
+  document.getElementById(id).addEventListener('click', () => {
+    P.mode = val;
+    document.getElementById('modeRadial').classList.toggle('active', val==='radial');
+    document.getElementById('modeHoriz').classList.toggle('active',  val==='horiz');
+    rebuildElements();
+  });
+}
+modeBtn('modeRadial','radial');
+modeBtn('modeHoriz', 'horiz');
+
+const patterns = ['patFree','patOrbit','patGrid','patSpiral','patPulse','patChaos'];
+patterns.forEach(id => {
+  document.getElementById(id).addEventListener('click', () => {
+    P.pattern = id.replace('pat','').toLowerCase();
+    patterns.forEach(b => document.getElementById(b).classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    rebuildElements();
+  });
+});
+
+document.getElementById('goBtn').addEventListener('click',  () => buildWord(document.getElementById('wordIn').value));
+document.getElementById('rstBtn').addEventListener('click', () => {
+  resize(); initBg();
+  ticks=0; distBuf=[];
+  elements.forEach((e,i) => e.reset(i, elements.length));
+});
+document.getElementById('ppBtn').addEventListener('click',  () => {
+  paused = !paused;
+  document.getElementById('ppBtn').textContent = paused ? 'weiter' : 'pause';
+  if (!paused) loop();
+});
+document.getElementById('clrBtn').addEventListener('click', () => {
+  initBg(); distBuf=[];
+});
+document.getElementById('wordIn').addEventListener('keydown', e => {
+  if (e.key==='Enter') buildWord(document.getElementById('wordIn').value);
+});
+
+/* ── high-quality JPG download ── */
+document.getElementById('dlBtn').addEventListener('click', () => {
+  const scale = 3;
+  const exp = document.createElement('canvas');
+  exp.width  = W * scale;
+  exp.height = H * scale;
+  const ec = exp.getContext('2d');
+  ec.imageSmoothingEnabled = false;
+  ec.drawImage(bgCanvas, 0, 0, exp.width, exp.height);
+  const word = (document.getElementById('wordIn').value.trim() || 'REAS').toLowerCase().replace(/\s+/g,'_');
+  const a = document.createElement('a');
+  a.download = `process13_${word}_${Date.now()}.jpg`;
+  a.href = exp.toDataURL('image/jpeg', 0.97);
+  a.click();
+});
+
+/* ── SVG download ── */
+document.getElementById('dlSvgBtn').addEventListener('click', () => {
+  const word = (document.getElementById('wordIn').value.trim() || 'REAS').toLowerCase().replace(/\s+/g,'_');
+  const ns = 'http://www.w3.org/2000/svg';
+  let svgLines = [];
+  svgLines.push(`<svg xmlns="${ns}" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`);
+  svgLines.push(`<rect width="${W}" height="${H}" fill="#ffffff"/>`);
+  svgLines.push(`<image href="${bgCanvas.toDataURL('image/png')}" width="${W}" height="${H}"/>`);
+  for (const e of elements) {
+    svgLines.push(`<circle cx="${e.x.toFixed(2)}" cy="${e.y.toFixed(2)}" r="${e.r}" fill="none" stroke="rgba(0,0,0,0.05)" stroke-width="0.4"/>`);
+  }
+  svgLines.push(`</svg>`);
+  const blob = new Blob([svgLines.join('\n')], { type: 'image/svg+xml' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.download = `process13_${word}_${Date.now()}.svg`;
+  a.href     = url;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+});
+
+/* ── ascii helpers ── */
+function asciiRadius(code) { return 5 + ((code * 5) % 17); }
+function asciiBaseSpeed(code) { return 0.3 + ((code * 11) % 130) / 100; }
+function asciiWander(code)    { return ((code % 23) - 11) / 2800; }
+
+/* ── spawn position based on mode + pattern ── */
+function spawnPos(code, idx, total) {
+  const spreadR = (P.spread / 100) * Math.min(W, H) * 0.04;
+  const angle   = (idx / total) * Math.PI * 2 + code * 0.618;
+
+  if (P.mode === 'horiz') {
+    /* spawn along horizontal bisect */
+    const frac = (idx / (total - 1 || 1)) - 0.5;
+    const ex   = (P.expand / 100) * W * 0.45;
+    return {
+      x:  CX + frac * ex + (Math.random()-0.5) * spreadR,
+      y:  CY + (Math.random()-0.5) * spreadR * 0.5,
+      vx: ((Math.random()-0.5) * 0.4 + (code % 2 === 0 ? 0.2 : -0.2)),
+      vy: (Math.random()-0.5) * 1.2,
+    };
+  }
+
+  /* radial (default) */
+  let ox=0, oy=0;
+  if (P.pattern === 'grid') {
+    const cols = Math.ceil(Math.sqrt(total));
+    const row  = Math.floor(idx/cols), col = idx%cols;
+    const gw   = (P.expand/100)*Math.min(W,H)*0.3;
+    ox = (col/(cols-1||1)-0.5)*gw;
+    oy = (row/(Math.ceil(total/cols)-1||1)-0.5)*gw;
+  } else if (P.pattern === 'spiral') {
+    const t  = (idx/total)*Math.PI*6;
+    const sr = (idx/total)*(P.expand/100)*Math.min(W,H)*0.25;
+    ox = Math.cos(t)*sr; oy = Math.sin(t)*sr;
+  } else {
+    /* radial cluster */
+    const sr = (idx/total)*(P.expand/100)*Math.min(W,H)*0.08;
+    ox = Math.cos(angle)*sr; oy = Math.sin(angle)*sr;
+  }
+  return {
+    x:  CX + ox + (Math.random()-0.5)*spreadR,
+    y:  CY + oy + (Math.random()-0.5)*spreadR,
+    vx: Math.cos(angle + (code*0.11)%0.8 - 0.4),
+    vy: Math.sin(angle + (code*0.11)%0.8 - 0.4),
+  };
+}
+
+/* ── pattern-based force per tick ── */
+function patternForce(e, tick) {
+  const k = P.pattern;
+  let fx=0, fy=0;
+  if (k==='orbit') {
+    const dx=CX-e.x, dy=CY-e.y;
+    const d=Math.sqrt(dx*dx+dy*dy)||1;
+    fx =  dy/d * 0.004;
+    fy = -dx/d * 0.004;
+  } else if (k==='pulse') {
+    const dx=CX-e.x, dy=CY-e.y;
+    const d=Math.sqrt(dx*dx+dy*dy)||1;
+    const wave=Math.sin(tick*0.04+d*0.03)*0.006;
+    fx = dx/d*wave; fy = dy/d*wave;
+  } else if (k==='chaos') {
+    fx = Math.sin(tick*0.07+e.code*0.3)*0.008;
+    fy = Math.cos(tick*0.05+e.code*0.7)*0.008;
+  } else if (k==='spiral') {
+    const dx=CX-e.x, dy=CY-e.y;
+    const d=Math.sqrt(dx*dx+dy*dy)||1;
+    fx = (dx/d*0.003 +  dy/d*0.004);
+    fy = (dy/d*0.003 + -dx/d*0.004);
+  }
+  return {fx,fy};
+}
+
+class Elem {
+  constructor(code, ch, idx, total) {
+    this.code=code; this.ch=ch;
+    this.r = asciiRadius(code);
+    this.baseSpd = asciiBaseSpeed(code);
+    this.wanderBase = asciiWander(code);
+    this.idx=idx; this.total=total;
+    this.reset(idx,total);
+  }
+  reset(idx,total) {
+    idx   = idx   !== undefined ? idx   : this.idx;
+    total = total !== undefined ? total : this.total;
+    const sp = spawnPos(this.code, idx, total);
+    this.x=sp.x; this.y=sp.y;
+    const spd = this.baseSpd * (P.speed/100);
+    const mag  = Math.sqrt(sp.vx*sp.vx+sp.vy*sp.vy)||1;
+    this.vx = (sp.vx/mag)*spd;
+    this.vy = (sp.vy/mag)*spd;
+  }
+  update(all, tick) {
+    const spd = this.baseSpd * (P.speed/100);
+    const wander = this.wanderBase * (P.wander/40);
+    const cos=Math.cos(wander), sin=Math.sin(wander);
+    const nvx=this.vx*cos-this.vy*sin;
+    const nvy=this.vx*sin+this.vy*cos;
+    this.vx=nvx; this.vy=nvy;
+
+    const {fx,fy}=patternForce(this,tick);
+    this.vx+=fx; this.vy+=fy;
+
+    const s=Math.sqrt(this.vx*this.vx+this.vy*this.vy)||0.001;
+    this.vx=(this.vx/s)*spd;
+    this.vy=(this.vy/s)*spd;
+
+    this.x+=this.vx; this.y+=this.vy;
+
+    if (this.x<-this.r||this.x>W+this.r||this.y<-this.r||this.y>H+this.r) {
+      this.reset();
+    }
+
+    for (const o of all) {
+      if (o===this) continue;
+      const dx=o.x-this.x, dy=o.y-this.y;
+      const d=Math.sqrt(dx*dx+dy*dy);
+      const minD=this.r+o.r;
+      if (d<minD&&d>0) {
+        const nx=dx/d, ny=dy/d;
+        const dot=this.vx*nx+this.vy*ny;
+        this.vx-=2*dot*nx; this.vy-=2*dot*ny;
+        const ov=(minD-d)*0.5;
+        this.x-=nx*ov; this.y-=ny*ov;
+        const cs=Math.sqrt(this.vx*this.vx+this.vy*this.vy)||0.001;
+        this.vx=(this.vx/cs)*spd;
+        this.vy=(this.vy/cs)*spd;
+      }
+    }
+  }
+}
+
+const DBUF=800;
+function pct(arr,p){
+  const s=arr.slice().sort((a,b)=>a-b);
+  return s[Math.floor(p*(s.length-1))]||0;
+}
+
+function initBg() {
+  bgCanvas=document.createElement('canvas');
+  bgCanvas.width=W; bgCanvas.height=H;
+  bgCtx=bgCanvas.getContext('2d');
+  bgCtx.fillStyle='#ffffff';
+  bgCtx.fillRect(0,0,W,H);
+  distBuf=[];
+}
+
+function drawLines(all) {
+  const pairs=[];
+  for (let i=0;i<all.length;i++) {
+    for (let j=i+1;j<all.length;j++) {
+      const a=all[i],b=all[j];
+      const dx=b.x-a.x,dy=b.y-a.y;
+      const d=Math.sqrt(dx*dx+dy*dy);
+      if (d<a.r+b.r) pairs.push({a,b,d});
+    }
+  }
+  touchCount=pairs.length;
+  if (!pairs.length) return;
+  for (const p of pairs){ distBuf.push(p.d); if(distBuf.length>DBUF)distBuf.shift(); }
+  const dLo=pct(distBuf,0.02), dHi=pct(distBuf,0.98);
+  const dRng=dHi-dLo||1;
+  const maxGray = Math.round((1-P.contrast/100)*200);
+  const lwScale = P.lineW/100;
+
+  for (const {a,b,d} of pairs) {
+    const t=Math.max(0,Math.min(1,(d-dLo)/dRng));
+    const g=Math.round(t*maxGray);
+    const alpha=0.98-t*0.38;
+    const lw=(1.5-t*0.9)*lwScale;
+    bgCtx.strokeStyle=`rgba(${g},${g},${g},${alpha.toFixed(2)})`;
+    bgCtx.lineWidth=Math.max(0.2,lw);
+    bgCtx.beginPath();
+    bgCtx.moveTo(a.x,a.y);
+    bgCtx.lineTo(b.x,b.y);
+    bgCtx.stroke();
+  }
+}
+
+function render() {
+  cx.drawImage(bgCanvas,0,0,W,H);
+  cx.save();
+  for (const e of elements) {
+    cx.globalAlpha=0.05; cx.strokeStyle='#000'; cx.lineWidth=0.4;
+    cx.beginPath(); cx.arc(e.x,e.y,e.r,0,Math.PI*2); cx.stroke();
+  }
+  cx.restore();
+}
+
+function loop() {
+  if (paused) return;
+  for (const e of elements) e.update(elements,ticks);
+  drawLines(elements);
+  render();
+  ticks++;
+  if (ticks%6===0){ mN.textContent=elements.length; mT.textContent=touchCount; mTk.textContent=ticks; }
+  raf=requestAnimationFrame(loop);
+}
+
+function resize() {
+  const wrap=document.getElementById('canvasWrap');
+  W=wrap.offsetWidth; H=wrap.offsetHeight;
+  cv.width=W; cv.height=H;
+  CX=W/2; CY=H/2;
+}
+
+function rebuildElements() {
+  cancelAnimationFrame(raf);
+  resize(); initBg(); ticks=0; touchCount=0;
+  elements.forEach((e,i)=>{ e.reset(i,elements.length); });
+  paused=false;
+  document.getElementById('ppBtn').textContent='pause';
+  loop();
+}
+
+function buildWord(raw) {
+  cancelAnimationFrame(raf);
+  elements=[]; ticks=0; touchCount=0; charMap={};
+  resize(); initBg();
+
+  const word=[...raw.toUpperCase().trim()||'REAS'].filter(c=>c.trim());
+  const plan=word.map(ch=>{
+    const code=ch.charCodeAt(0);
+    const count=Math.round(P.density * (0.8+(code-65)/120));
+    return {ch,code,count};
+  });
+  const total=plan.reduce((s,p)=>s+p.count,0);
+  let idx=0;
+  for (const {ch,code,count} of plan) {
+    if (!charMap[ch]) charMap[ch]={code,count,r:asciiRadius(code),spd:asciiBaseSpeed(code)};
+    for (let k=0;k<count;k++) { elements.push(new Elem(code,ch,idx,total)); idx++; }
+  }
+  buildLegend();
+  mN.textContent=elements.length;
+  paused=false;
+  document.getElementById('ppBtn').textContent='pause';
+  loop();
+}
+
+function buildLegend() {
+  legendEl.innerHTML='';
+  const intro=document.createElement('span');
+  intro.style.color='#bbb'; intro.textContent='ASCII →';
+  legendEl.appendChild(intro);
+  for (const [ch,d] of Object.entries(charMap)) {
+    const item=document.createElement('span');
+    item.className='lchip';
+    const sz=Math.max(6,Math.round(d.r*1.3));
+    item.innerHTML=`<span class="ldot" style="width:${sz}px;height:${sz}px;min-width:${sz}px"></span>${ch}=${d.code}·${d.count}×·r${d.r}`;
+    legendEl.appendChild(item);
+  }
+}
+
+window.addEventListener('resize',()=>buildWord(document.getElementById('wordIn').value));
+buildWord('REAS');
+</script>
+</body>
+</html>
